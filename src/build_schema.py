@@ -12,6 +12,24 @@ from explore import ROOT, connect, find_links, get_tables, table_stats
 
 SCHEMA_PATH = ROOT / "config" / "schema.json"
 CATEGORY_MAX = 25
+RULES_TEMPLATE = {
+    "pump_asset_classes": [],
+    "work_type_column": "",
+    "corrective_work_order_types": [],
+    "preventive_work_order_types": [],
+    "status_column": "",
+    "open_statuses": [],
+    "notes": [],
+}
+# Columns added by clean.py get these descriptions unless you write your own
+CALCULATED = {
+    "response_hours": "Hours from reportdate to actstart (how long until work began)",
+    "repair_hours": "Hours from actstart to actfinish (how long the work took)",
+    "days_late": "Days actfinish was after targcompdate; negative means finished early",
+    "is_failure": "1 if this is unplanned corrective work (a failure), else 0",
+    "is_pm": "1 if this is planned preventive maintenance, else 0",
+    "is_open": "1 if the work order is still open, else 0",
+}
 DATE_PATTERN = re.compile(r"^\d{4}-\d{1,2}-\d{1,2}|^\d{1,2}/\d{1,2}/\d{2,4}")
 
 
@@ -63,12 +81,16 @@ def build():
     tables = {}
     for t, s in stats.items():
         old_t = old_tables.get(t, {})
+        # A new cleaned table starts with the descriptions you wrote for its source table
+        source_t = old_tables.get(t[:-len("_clean")], {}) if t.endswith("_clean") and t not in old_tables else {}
+        if source_t:
+            old_t = {"description": source_t.get("description", ""), "columns": source_t.get("columns", {})}
         columns = {}
         for c in s["columns"]:
             old_c = old_t.get("columns", {}).get(c["name"], {})
             kind = kinds[t][c["name"]]
             entry = {
-                "description": old_c.get("description", ""),
+                "description": old_c.get("description") or CALCULATED.get(c["name"], ""),
                 "use": old_c.get("use", kind != "empty" and c["filled"] / max(s["rows"], 1) >= 0.2),
                 "kind": kind,
                 "filled_pct": round(100 * c["filled"] / max(s["rows"], 1)),
@@ -84,13 +106,28 @@ def build():
 
     old_rel = {(r["from"], r["to"]): r for r in old.get("relations", [])}
     relations = []
+    # Only look for links between tables in use, and never between a table and its own cleaned copy
+    in_use = {t: s for t, s in stats.items() if tables[t]["use"]}
+    def clean_pair(a, b):
+        return a == f"{b}_clean" or b == f"{a}_clean"
     found = [(f"{l['a']}.{l['column']}", f"{l['b']}.{l['column']}", l["matches"], "same column name")
-             for l in find_links(con, stats)]
+             for l in find_links(con, in_use) if not clean_pair(l["a"], l["b"])]
     found += [(f"{l['a']}.{l['a_col']}", f"{l['b']}.{l['b_col']}", l["matches"], "matching values")
-              for l in links_by_values(con, stats, kinds)]
+              for l in links_by_values(con, in_use, kinds) if not clean_pair(l["a"], l["b"])]
+    def unique(ref):
+        t, c = ref.split(".", 1)
+        col = next(x for x in stats[t]["columns"] if x["name"] == c)
+        return col["filled"] > 0 and col["distinct"] == col["filled"]
+    # Point each link at the side with unique values (e.g. work orders -> asset list)
+    found = [(to, frm, m, how) if unique(frm) and not unique(to) else (frm, to, m, how)
+             for frm, to, m, how in found]
     for frm, to, matches, how in found:
         prev = old_rel.pop((frm, to), {})
-        relations.append({"from": frm, "to": to, "matching_values": matches, "found_by": how,
+        t, c = frm.split(".", 1)
+        total = next(col["distinct"] for col in stats[t]["columns"] if col["name"] == c)
+        relations.append({"from": frm, "to": to,
+                          "matching_values": f"{matches} of {total} ({round(100 * matches / total) if total else 0}%)",
+                          "found_by": how,
                           "confirmed": prev.get("confirmed", False), "rejected": prev.get("rejected", False),
                           "description": prev.get("description", "")})
     relations += [r for r in old_rel.values() if r.get("found_by") == "added by hand"]  # keep manual ones
@@ -102,11 +139,7 @@ def build():
                         "with \"found_by\": \"added by hand\". Fill in business_rules."),
         "tables": tables,
         "relations": relations,
-        "business_rules": old.get("business_rules", {
-            "pump_asset_classes": [],
-            "corrective_work_order_types": [],
-            "notes": [],
-        }),
+        "business_rules": {**RULES_TEMPLATE, **old.get("business_rules", {})},
     }
     SCHEMA_PATH.parent.mkdir(exist_ok=True)
     SCHEMA_PATH.write_text(json.dumps(schema, indent=2, ensure_ascii=False, default=str))

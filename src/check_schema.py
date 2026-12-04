@@ -91,6 +91,11 @@ def check_rules(con, schema):
     print("\n4. Business rules match real values")
     rules = schema.get("business_rules", {})
     for rule, values in rules.items():
+        if rule.endswith("_column") and values:
+            found = [t for t in get_tables(con) if values in db_columns(con, t)]
+            report("OK" if found else "FAIL",
+                   f"{rule}: column '{values}' " + (f"found in {', '.join(found)}" if found else "doesn't exist"))
+            continue
         if rule == "notes" or not isinstance(values, list):
             continue
         if not values:
@@ -98,11 +103,12 @@ def check_rules(con, schema):
             continue
         for v in values:
             found = [f"{t}.{c}" for t in get_tables(con) for c in db_columns(con, t)
-                     if con.execute(f'SELECT 1 FROM "{t}" WHERE "{c}" = ? LIMIT 1', (v,)).fetchone()]
+                     if con.execute(f'SELECT 1 FROM "{t}" WHERE UPPER(TRIM("{c}")) = UPPER(TRIM(?)) LIMIT 1',
+                                    (v,)).fetchone()]
             if found:
                 report("OK", f"{rule}: '{v}' found in {', '.join(found)}")
             else:
-                report("FAIL", f"{rule}: '{v}' doesn't appear anywhere (check spelling and capitals)")
+                report("FAIL", f"{rule}: '{v}' doesn't appear anywhere (check spelling)")
 
 
 def check_dates(con, schema):
