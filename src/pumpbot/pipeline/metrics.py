@@ -1,16 +1,16 @@
-"""Step 1c: asset metrics layer. One row per asset in a new table, asset_metrics.
+"""Asset metrics layer. One row per asset in a new table, asset_metrics.
 
-Reads work_orders_clean (run clean.py first, with the work type rules filled in)
+Reads work_orders_clean (run clean first, with the work type rules filled in)
 and summarizes each asset's failure and PM history. Everything is measured from
 'as_of', the latest reportdate in the data, not from today.
 
-    python src/metrics.py      (run after clean.py, before build_schema.py)
+    python run.py metrics      (after clean, before schema)
 """
 import sqlite3
 
 import pandas as pd
 
-from explore import DB_PATH
+from pumpbot.paths import DB_PATH
 
 SOURCE_TABLE = "work_orders_clean"
 METRICS_TABLE = "asset_metrics"
@@ -69,7 +69,7 @@ def main():
     missing = [c for c in (ASSET_COLUMN, DATE_COLUMN, "is_failure", "is_pm") if c not in df.columns]
     if missing:
         raise SystemExit(f"Missing columns in {SOURCE_TABLE}: {', '.join(missing)}. If is_failure/is_pm are "
-                         "missing, fill in the work type rules in schema.json and re-run clean.py.")
+                         "missing, fill in the work type rules in schema.json and re-run python run.py clean.")
 
     df[DATE_COLUMN] = pd.to_datetime(df[DATE_COLUMN], errors="coerce")
     if WORK_ORDER_COLUMN in df.columns:
@@ -90,7 +90,7 @@ def main():
           f"{metrics['mtbf_days'].notna().sum()} have enough (2+) for an MTBF")
     print(f"  {metrics['pms'].gt(0).sum()} assets have PMs, "
           f"{metrics['pm_interval_days'].notna().sum()} have enough (2+) for a PM interval")
-    print("Next: python src/build_schema.py")
+    print("Next: python run.py schema")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,1 @@
+"""The metadata layer: build and check config/schema.json."""

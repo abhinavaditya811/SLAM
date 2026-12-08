@@ -1,4 +1,7 @@
-"""Step 2b: save charts of the explore.py findings as PNGs in reports/."""
+"""Save charts of the data summary as PNGs in reports/.
+
+    python run.py charts
+"""
 import math
 
 import matplotlib
@@ -6,9 +9,8 @@ import matplotlib
 matplotlib.use("Agg")  # save to files, no window needed
 import matplotlib.pyplot as plt
 
-from explore import ROOT, connect, find_links, get_tables, table_stats
-
-OUT_DIR = ROOT / "reports"
+from pumpbot.explore.summary import connect, find_links, get_tables, table_stats
+from pumpbot.paths import REPORTS_DIR as OUT_DIR
 CATEGORY_MAX = 25  # columns with this many distinct values or fewer look like categories
 
 

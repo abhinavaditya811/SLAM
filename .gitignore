@@ -1,6 +1,7 @@
-.venv
-data
-config
 __pycache__/
-reports
+*.pyc
+.venv/
+data/
+reports/
+config/schema.json
 .DS_Store

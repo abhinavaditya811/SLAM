@@ -1,112 +1,103 @@
 # Pump Bot
 
-A local assistant for answering reliability questions about pump maintenance work orders, such as which pumps fail most often, mean time between failures, and which parts are replaced most.
+A local assistant for reliability questions about pump maintenance work orders: which assets fail most, MTBF, which PMs are due, and which assets are likely to need service soon.
 
-It is designed to run entirely on your own machine: the data is loaded into a local SQLite database, and a small language model (running in llama.cpp) will answer questions by querying that database. No data is sent to external services.
-
-**Status:** work in progress. The data loading and metadata steps are done; the model and the question-answering bot come next.
+Everything runs on your own machine. The data is loaded into a local SQLite database, and a small language model (Qwen3 via Ollama) answers questions by routing each one to a specialist that queries the database read-only. No data is sent to external services.
 
 ## How it works
 
-1. **Ingest:** the exported spreadsheet CSVs are loaded into a SQLite database, one table per sheet.
-2. **Explore:** scripts summarize each table and look for links between tables.
-3. **Metadata:** a schema file describes what each table and column means and how the tables relate. Facts are generated automatically; descriptions and business rules are written by hand.
-4. **Check:** the schema is validated against the real data.
-5. **Bot (next):** the model reads the schema, writes read-only SQL queries, and answers from the results.
+1. **Pipeline:** CSV exports are loaded into SQLite (`ingest`), cleaned into real dates, durations and failure/PM flags (`clean`), and summarized into one row per asset (`metrics`).
+2. **Metadata:** `config/schema.json` describes each table, column, link and business rule. Facts are generated automatically; descriptions and rules are written by hand.
+3. **Bot:** a router picks a specialist for each question and rewrites follow-ups into standalone questions. The specialist answers with its own tested tools, or read-only SQL as a fallback.
 
 ## Project structure
 
 ```
-pump-bot/
-├── config/
-│   └── schema.json        Metadata layer (generated, then edited by hand; not committed)
-├── data/                  CSV exports and the SQLite database (not committed)
-├── docs/
-│   └── schema_guide.md    What each check_schema.py message means
-├── models/                Language model files (later; not committed)
-├── reports/               Generated charts (not committed)
-├── src/
-│   ├── ingest.py          Loads the CSVs into data/pumps.db
-│   ├── explore.py         Prints a summary of every table and column
-│   ├── charts.py          Saves charts of the explore.py findings to reports/
-│   ├── build_schema.py    Drafts config/schema.json from the database
-│   └── check_schema.py    Checks config/schema.json against the data
-├── requirements.txt
-└── .gitignore
+SLAM/
+├── run.py                     Entry point for every command
+├── config/schema.json         Metadata layer (not committed)
+├── data/
+│   ├── raw/                   CSV exports go here (not committed)
+│   └── pumps.db               Generated database (not committed)
+├── docs/schema_guide.md       What each schema check message means
+├── reports/                   Generated charts (not committed)
+└── src/pumpbot/
+    ├── paths.py               All file locations
+    ├── pipeline/              ingest.py, clean.py, metrics.py
+    ├── schema/                build.py, check.py
+    ├── explore/               summary.py, charts.py
+    └── bot/
+        ├── ask.py             Chat loop
+        ├── router.py          Picks a specialist, rewrites follow-ups
+        ├── agent.py           Runs a specialist on one task
+        ├── llm.py             Talks to Ollama
+        ├── context.py         Turns schema.json into prompts
+        ├── db.py              Read-only, guarded database access
+        └── skills/            The specialists and their tools
 ```
 
 ## Setup
 
-Requires Python 3.10 or newer.
+Requires Python 3.10+ and [Ollama](https://ollama.com).
 
 ```bash
 python3 -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\Activate.ps1
+source .venv/bin/activate
 pip install -r requirements.txt
+ollama pull qwen3:4b
 ```
-
-Activate the virtual environment each time you open a new terminal for this project.
 
 ## Usage
 
-Run these from the project folder, in order.
+Run everything from the project folder with the virtual environment active.
 
-**1. Load the data**
-
-Place the exported CSV files in `data/`. The expected file names are listed in `src/ingest.py`.
+**After a new CSV export**, put the files in `data/raw/` and run:
 
 ```bash
-python src/ingest.py
+python run.py refresh      # ingest -> clean -> metrics -> schema -> check
 ```
 
-This creates `data/pumps.db` and prints the columns of each table. Files that aren't UTF-8 are detected and read automatically.
-
-**2. Explore the data**
+**Ask questions:**
 
 ```bash
-python src/explore.py          # full summary
-python src/explore.py --safe   # example values masked, e.g. P-101 -> A-999
-python src/charts.py           # charts saved to reports/
+python run.py ask
 ```
 
-**3. Build the metadata**
+Each answer shows which specialist handled it and how the question was understood. Commands inside the chat: `/skills`, `/clear`, `/exit`. Options: `MODEL=qwen3:8b`, `THINK=1`, `NUM_CTX=32768`, `HISTORY_TURNS=6` (put them before the command, e.g. `MODEL=qwen3:8b python run.py ask`).
 
-```bash
-python src/build_schema.py
-```
+**Individual steps:**
 
-This creates `config/schema.json`. Then open it and fill in:
+| Command | What it does |
+|---|---|
+| `python run.py ingest` | Load CSVs from `data/raw/` into `data/pumps.db` |
+| `python run.py clean` | Build `work_orders_clean`: dates, durations, failure/PM flags |
+| `python run.py metrics` | Build `asset_metrics`: one row per asset |
+| `python run.py schema` | Create or update `config/schema.json` (keeps your edits) |
+| `python run.py check` | Check `schema.json` against the data |
+| `python run.py explore` | Print a summary of every table (`--safe` masks values) |
+| `python run.py charts` | Save charts of the summary to `reports/` |
 
-- a `description` for each table and each column marked `"use": true`
-- `"use": false` for anything the bot should ignore
-- for each relation, `"confirmed": true` if it's a real link or `"rejected": true` if not
-- the `business_rules` section, such as which asset classes count as pumps
+**First-time setup:** run `ingest` and `schema`, fill in the work type rules in `schema.json`, then `refresh`. Clean needs those rules to create the failure and PM flags.
 
-Re-running `build_schema.py` is always safe: it refreshes the facts and keeps everything you've written.
+## Editing schema.json
 
-**4. Check the metadata**
+- Write a `description` for each table and each column marked `"use": true`.
+- Set `"use": false` for anything the bot should ignore, including the raw `work_orders` table.
+- For each relation, set `"confirmed": true` if it's a real link or `"rejected": true` if not.
+- Fill in `business_rules`: work type column and codes, pump asset classes, and notes.
 
-```bash
-python src/check_schema.py
-```
+Run `python run.py check` afterwards. See `docs/schema_guide.md` for what each message means.
 
-Each result is marked OK, WARN, or FAIL. See `docs/schema_guide.md` for what each message means. Aim for zero failures.
+## Adding a specialist
+
+Copy a file in `src/pumpbot/bot/skills/`, change its name, description, instructions and tools, and add it to `load_skills()` in `skills/__init__.py`. The description is what the router uses to choose it.
 
 ## Data handling
 
-The data is proprietary. To keep it out of version control, the following are listed in `.gitignore` and must never be committed:
-
-- `data/`: the CSV exports and database
-- `config/schema.json`: contains real values derived from the data
-- `reports/`: charts that reveal details of the data
-- `models/`: large model files
-
-Back up `config/schema.json` to an approved company location, since its hand-written descriptions take effort to recreate.
+The data is proprietary. `data/`, `config/schema.json` and `reports/` are in `.gitignore` and must never be committed. Back up `config/schema.json` to an approved company location.
 
 ## Next steps
 
-- Clean up the tables: date conversion and filtering to pump assets
-- Set up llama.cpp with a small model (e.g. Qwen 3B)
-- Add a read-only database connection and the question-answering loop
-- Add tools for common reliability questions (bad actors, MTBF, repeat failures, part usage)
-- Build a set of test questions with known answers to measure accuracy
+- Backtest the upcoming-service predictions against history
+- More specialists: repair performance, labor hours
+- A test set of questions with known answers

@@ -1,14 +1,15 @@
-"""Step 3b: check config/schema.json against the actual data.
+"""Check config/schema.json against the actual data.
 
-    python src/check_schema.py
+    python run.py check
 
 Prints FAIL for things that are wrong, WARN for things worth a look, and OK otherwise.
 """
 import json
 import sys
 
-from build_schema import DATE_PATTERN, SCHEMA_PATH
-from explore import connect, get_tables
+from pumpbot.explore.summary import connect, get_tables
+from pumpbot.paths import SCHEMA_PATH
+from pumpbot.schema.build import DATE_PATTERN
 
 problems = {"FAIL": 0, "WARN": 0}
 
@@ -30,13 +31,13 @@ def check_structure(con, schema):
     for t in sorted(set(schema["tables"]) - db_tables):
         report("FAIL", f"table '{t}' is in the schema but not the database")
     for t in sorted(db_tables - set(schema["tables"])):
-        report("WARN", f"table '{t}' is in the database but not the schema (re-run build_schema.py)")
+        report("WARN", f"table '{t}' is in the database but not the schema (re-run: python run.py schema)")
     for t in sorted(db_tables & set(schema["tables"])):
         in_schema, in_db = set(schema["tables"][t]["columns"]), set(db_columns(con, t))
         for c in sorted(in_schema - in_db):
             report("FAIL", f"{t}.{c} is in the schema but not the database")
         for c in sorted(in_db - in_schema):
-            report("WARN", f"{t}.{c} is in the database but not the schema (re-run build_schema.py)")
+            report("WARN", f"{t}.{c} is in the database but not the schema (re-run: python run.py schema)")
     if not problems["FAIL"] and not problems["WARN"]:
         report("OK", "every table and column matches")
 
@@ -92,7 +93,8 @@ def check_rules(con, schema):
     rules = schema.get("business_rules", {})
     for rule, values in rules.items():
         if rule.endswith("_column") and values:
-            found = [t for t in get_tables(con) if values in db_columns(con, t)]
+            found = [t for t in get_tables(con)
+                     if str(values).strip().lower() in [c.lower() for c in db_columns(con, t)]]
             report("OK" if found else "FAIL",
                    f"{rule}: column '{values}' " + (f"found in {', '.join(found)}" if found else "doesn't exist"))
             continue
@@ -123,9 +125,9 @@ def check_dates(con, schema):
             report("WARN" if bad else "OK", f"{t}.{c}: {bad} of {len(values)} values aren't recognizable dates")
 
 
-if __name__ == "__main__":
+def main():
     if not SCHEMA_PATH.exists():
-        sys.exit(f"{SCHEMA_PATH} not found. Run build_schema.py first.")
+        sys.exit(f"{SCHEMA_PATH} not found. Run: python run.py schema")
     schema = json.loads(SCHEMA_PATH.read_text())
     con = connect()
     check_structure(con, schema)
@@ -136,3 +138,7 @@ if __name__ == "__main__":
     print(f"\nDone: {problems['FAIL']} failures, {problems['WARN']} warnings")
     print("What each message means: docs/schema_guide.md")
     sys.exit(1 if problems["FAIL"] else 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,4 +1,4 @@
-"""Step 1b: clean layer. Reads the raw work_orders table and writes work_orders_clean.
+"""Clean layer. Reads the raw work_orders table and writes work_orders_clean.
 
 - Converts date columns from '10/30/2024  10:37:11 AM' to '2024-10-30 10:37:11',
   a format SQLite can sort and calculate with.
@@ -7,7 +7,7 @@
   in business_rules in config/schema.json (nothing is hard-coded here).
 The raw table is never modified.
 
-    python src/clean.py      (run after ingest.py, before build_schema.py)
+    python run.py clean      (after ingest, before metrics)
 """
 import json
 import re
@@ -15,9 +15,7 @@ import sqlite3
 
 import pandas as pd
 
-from explore import DB_PATH, ROOT
-
-SCHEMA_PATH = ROOT / "config" / "schema.json"
+from pumpbot.paths import DB_PATH, SCHEMA_PATH
 
 SOURCE_TABLE = "work_orders"
 CLEAN_TABLE = "work_orders_clean"
@@ -124,7 +122,7 @@ def main():
 
     df.to_sql(CLEAN_TABLE, con, if_exists="replace", index=False)
     con.close()
-    print(f"\nSaved {CLEAN_TABLE} ({len(df)} rows). Next: python src/build_schema.py")
+    print(f"\nSaved {CLEAN_TABLE} ({len(df)} rows). Next: python run.py metrics")
 
 
 if __name__ == "__main__":

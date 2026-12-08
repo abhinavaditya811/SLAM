@@ -1,11 +1,12 @@
-"""Step 2: look inside the database to understand the tables and how they connect."""
+"""Look inside the database: every table and column, and possible links between tables.
+
+    python run.py explore          (add --safe to mask example values)
+"""
 import argparse
 import re
 import sqlite3
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-DB_PATH = ROOT / "data" / "pumps.db"
+from pumpbot.paths import DB_PATH
 
 
 def connect():
@@ -62,7 +63,7 @@ def main():
         print(f"\n=== {t} ({s['rows']} rows) ===")
         for c in s["columns"]:
             print(f"  {c['name']:<30} filled {c['filled']:>6}/{s['rows']:<6} "
-                  f"distinct {c['distinct']:>6}   e.g. {mask(c['sample']) if safe else c['sample']}")
+                f"distinct {c['distinct']:>6}   e.g. {mask(c['sample']) if safe else c['sample']}")
     print("\n=== Possible links between tables ===")
     for link in find_links(con, stats):
         print(f"  {link['a']}.{link['column']} <-> {link['b']}.{link['column']}: {link['matches']} matching values")
