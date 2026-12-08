@@ -1,16 +1,15 @@
-"""Step 3: draft the metadata layer (config/schema.json) from the database.
+"""Draft the metadata layer (config/schema.json) from the database.
 
 Fills in the facts automatically. You fill in the descriptions and business rules.
 Safe to re-run: descriptions and choices you've already written are kept.
 
-    python src/build_schema.py
+    python run.py schema
 """
 import json
 import re
 
-from explore import ROOT, connect, find_links, get_tables, table_stats
-
-SCHEMA_PATH = ROOT / "config" / "schema.json"
+from pumpbot.explore.summary import connect, find_links, get_tables, table_stats
+from pumpbot.paths import SCHEMA_PATH
 CATEGORY_MAX = 25
 RULES_TEMPLATE = {
     "pump_asset_classes": [],
@@ -29,6 +28,22 @@ CALCULATED = {
     "is_failure": "1 if this is unplanned corrective work (a failure), else 0",
     "is_pm": "1 if this is planned preventive maintenance, else 0",
     "is_open": "1 if the work order is still open, else 0",
+    # asset_metrics (metrics.py), one row per asset, all measured from as_of
+    "work_orders": "Number of work orders for this asset",
+    "failures": "Number of failure (corrective) work orders",
+    "failures_last_365_days": "Failures in the 365 days before as_of",
+    "first_failure": "Date of the first failure",
+    "last_failure": "Date of the most recent failure",
+    "mtbf_days": "Mean days between failures (needs 2+ failures)",
+    "days_since_last_failure": "Days from the last failure to as_of",
+    "failure_due_ratio": "days_since_last_failure / mtbf_days. Near or above 1 = at or past its usual failure interval",
+    "pms": "Number of preventive maintenance work orders",
+    "last_pm": "Date of the most recent PM",
+    "pm_interval_days": "Typical (median) days between PMs",
+    "next_pm_due": "Estimated next PM date: last_pm + pm_interval_days",
+    "days_until_pm_due": "Days from as_of to next_pm_due; negative = overdue",
+    "avg_repair_hours": "Average repair_hours for this asset's failures",
+    "as_of": "The date all metrics are measured from (latest reportdate in the data)",
 }
 DATE_PATTERN = re.compile(r"^\d{4}-\d{1,2}-\d{1,2}|^\d{1,2}/\d{1,2}/\d{2,4}")
 
@@ -146,7 +161,7 @@ def build():
     return schema
 
 
-if __name__ == "__main__":
+def main():
     schema = build()
     blanks = sum(1 for t in schema["tables"].values() for c in t["columns"].values() if c["use"] and not c["description"])
     blanks += sum(1 for t in schema["tables"].values() if t["use"] and not t["description"])
@@ -154,3 +169,7 @@ if __name__ == "__main__":
     print(f"Wrote {SCHEMA_PATH}")
     print(f"  {len(schema['tables'])} tables, {len(schema['relations'])} possible relations")
     print(f"  To do: {blanks} descriptions to write, {unconfirmed} relations to confirm, business_rules to fill in")
+
+
+if __name__ == "__main__":
+    main()

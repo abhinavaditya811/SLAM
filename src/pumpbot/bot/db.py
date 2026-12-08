@@ -7,7 +7,7 @@ import re
 import sqlite3
 import time
 
-from explore import DB_PATH
+from pumpbot.paths import DB_PATH
 
 
 class QueryError(Exception):
@@ -25,7 +25,10 @@ def connect_for_bot(allowed):
             return sqlite3.SQLITE_OK
         if action == sqlite3.SQLITE_READ:  # arg1 = table, arg2 = column
             cols = allowed.get((arg1 or "").lower())
-            return sqlite3.SQLITE_OK if cols and (arg2 or "").lower() in cols else sqlite3.SQLITE_DENY
+            if cols is None:
+                return sqlite3.SQLITE_DENY
+            # An empty column name means the whole row is counted, as in COUNT(*)
+            return sqlite3.SQLITE_OK if not arg2 or arg2.lower() in cols else sqlite3.SQLITE_DENY
         if action == sqlite3.SQLITE_FUNCTION:
             return sqlite3.SQLITE_DENY if (arg2 or "").lower() == "load_extension" else sqlite3.SQLITE_OK
         if action == getattr(sqlite3, "SQLITE_RECURSIVE", -1):
@@ -36,7 +39,7 @@ def connect_for_bot(allowed):
     return con
 
 
-def run_query(con, sql, max_rows=200, timeout_s=10):
+def run_query(con, sql, params=(), max_rows=200, timeout_s=10):
     """Returns (columns, rows, truncated). Raises QueryError with a message the model can act on."""
     sql = re.sub(r"^```(?:sql)?\s*|\s*```$", "", sql.strip(), flags=re.IGNORECASE).strip().rstrip(";")
     if not re.match(r"^(select|with)\b", sql, re.IGNORECASE):
@@ -45,7 +48,7 @@ def run_query(con, sql, max_rows=200, timeout_s=10):
     deadline = time.monotonic() + timeout_s
     con.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10_000)
     try:
-        cur = con.execute(sql)
+        cur = con.execute(sql, params)
         rows = cur.fetchmany(max_rows + 1)
         cols = [d[0] for d in cur.description or []]
     except sqlite3.Error as e:

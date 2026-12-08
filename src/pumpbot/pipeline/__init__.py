@@ -1,0 +1,1 @@
+"""Data pipeline: ingest -> clean -> metrics."""
