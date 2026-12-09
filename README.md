@@ -25,7 +25,7 @@ SLAM/
     ├── paths.py               All file locations
     ├── pipeline/              ingest.py, clean.py, metrics.py
     ├── schema/                build.py, check.py
-    ├── explore/               summary.py, charts.py
+    ├── explore/               summary.py, charts.py, quality.py, reconcile.py
     └── bot/
         ├── ask.py             Chat loop
         ├── router.py          Picks a specialist, rewrites follow-ups
@@ -76,6 +76,8 @@ Each answer shows which specialist handled it and how the question was understoo
 | `python run.py check` | Check `schema.json` against the data |
 | `python run.py explore` | Print a summary of every table (`--safe` masks values) |
 | `python run.py charts` | Save charts of the summary to `reports/` |
+| `python run.py quality` | Data quality scorecard: completeness, validity, integrity, consistency (saved to `reports/quality_report.md`) |
+| `python run.py reconcile` | Compare pipeline numbers with the Summary sheet, using checks in `config/reconcile.json` |
 
 **First-time setup:** run `ingest` and `schema`, fill in the work type rules in `schema.json`, then `refresh`. Clean needs those rules to create the failure and PM flags.
 
@@ -94,7 +96,7 @@ Copy a file in `src/pumpbot/bot/skills/`, change its name, description, instruct
 
 ## Data handling
 
-The data is proprietary. `data/`, `config/schema.json` and `reports/` are in `.gitignore` and must never be committed. Back up `config/schema.json` to an approved company location.
+The data is proprietary. `data/`, `config/schema.json`, `config/reconcile.json` and `reports/` are in `.gitignore` and must never be committed. Back up `config/schema.json` to an approved company location.
 
 ## Next steps
 

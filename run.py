@@ -10,6 +10,8 @@
     python run.py check          check config/schema.json against the data
     python run.py explore        print a summary of every table (add --safe to mask values)
     python run.py charts         save charts of the summary to reports/
+    python run.py quality        data quality scorecard, saved to reports/quality_report.md
+    python run.py reconcile      compare pipeline numbers with the Summary sheet (--labels to list its labels)
 """
 import importlib
 import sys
@@ -25,6 +27,8 @@ COMMANDS = {
     "check": "pumpbot.schema.check",
     "explore": "pumpbot.explore.summary",
     "charts": "pumpbot.explore.charts",
+    "quality": "pumpbot.explore.quality",
+    "reconcile": "pumpbot.explore.reconcile",
     "ask": "pumpbot.bot.ask",
 }
 REFRESH = ["ingest", "clean", "metrics", "schema", "check"]

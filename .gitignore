@@ -4,4 +4,5 @@ __pycache__/
 data/
 reports/
 config/schema.json
+config/reconcile.json
 .DS_Store
